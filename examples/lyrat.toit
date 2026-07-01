@@ -2,7 +2,6 @@
 // Use of this source code is governed by a Zero-Clause BSD license that can
 // be found in the examples/LICENSE file.
 
-import gpio
 import i2c
 import i2s
 import net
@@ -62,8 +61,8 @@ stream channel/i2s.Bus:
 
 main:
   i2c-bus := i2c.Bus
-      --scl=gpio.Pin SCL
-      --sda=gpio.Pin SDA
+      --scl=SCL
+      --sda=SDA
 
   print i2c-bus.scan
 
@@ -71,10 +70,10 @@ main:
 
   channel := i2s.Bus
       --master
-      --mclk=gpio.Pin MCLK
-      --tx=gpio.Pin DSDIN
-      --ws=gpio.Pin LRCK
-      --sck=gpio.Pin SCLK
+      --mclk=MCLK
+      --tx=DSDIN
+      --ws=LRCK
+      --sck=SCLK
 
   codec := es8388.Es8388 i2c-device channel
       --bits-per-sample=16
