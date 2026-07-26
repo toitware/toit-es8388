@@ -19,3 +19,19 @@ Run the `lyrat.toit` example on the device, then run the `server.toit`
 jag run lyrat.toit
 jag -d host run server.toit -- $URL_FROM_JAG_MONITOR output.pcm
 ```
+
+## Olimex ESP32-ADF
+
+`olimex-esp32-adf-capture.toit` captures the two onboard microphones and
+prints per-channel levels:
+
+```bash
+jag run olimex-esp32-adf-capture.toit
+```
+
+`olimex-esp32-adf-speakers.toit` plays a low-volume 440 Hz tone through the
+board's LSPK and RSPK connectors. It ramps up over four seconds and fades out:
+
+```bash
+jag run olimex-esp32-adf-speakers.toit
+```
