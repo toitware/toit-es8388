@@ -32,8 +32,16 @@ class Es8388:
 
   static REGISTER-MASTER-MODE-CONTROL_ ::= 8
 
+  /** Microphone PGA gain. */
+  static REGISTER-ADC-CONTROL-1_ ::= 9
   /** Mic input. */
   static REGISTER-ADC-CONTROL-2_ ::= 10
+  /** ADC signal-path control. */
+  static REGISTER-ADC-CONTROL-3_ ::= 11
+  /** ADC I2S format and sample width. */
+  static REGISTER-ADC-CONTROL-4_ ::= 12
+  /** ADC sample-rate ratio. */
+  static REGISTER-ADC-CONTROL-5_ ::= 13
   /** ADC volume control left. */
   static REGISTER-ADC-CONTROL-8_ ::= 16
   /** ADC volume control right. */
@@ -83,6 +91,11 @@ class Es8388:
   static IN2_ ::= 1
   static MIC_ ::= 3
 
+  /** Use LIN1 and RIN1 as the stereo ADC input. */
+  static ADC-INPUT-1 ::= 0
+  /** Use LIN2 and RIN2 as the stereo ADC input. */
+  static ADC-INPUT-2 ::= 1
+
   // In SPI mode, only write operations are supported.
   // We therefore don't use read operations in this driver.
   registers_/serial.Registers
@@ -95,7 +108,14 @@ class Es8388:
     the given $bits-per-sample, $sample-rate, $slots, and codec requirements.
   If $start is true, then the $bus is started after configuration.
 
-  See $set-gain for the $gain variable, and $set-out-volume for the $volume variable.
+  By default the codec is configured for playback. Set $capture to true to
+    enable ADC capture, and $playback to false for capture-only use.
+
+  The $mic-gain is the analog microphone PGA gain in dB. It must be from 0 to
+    24 in 3 dB steps. The $adc-input must be $ADC-INPUT-1 or $ADC-INPUT-2.
+
+  See $set-gain for the $gain and $adc-gain variables, and $set-out-volume for
+    the $volume variable.
   */
   constructor
       device/serial.Device
@@ -106,9 +126,15 @@ class Es8388:
       --slots=i2s.Bus.SLOTS-STEREO-BOTH
       --start/bool
       --gain/int=-120
-      --volume/int=-90:
+      --volume/int=-90
+      --playback/bool=true
+      --capture/bool=false
+      --adc-input/int=ADC-INPUT-1
+      --mic-gain/int=0
+      --adc-gain/int=0:
 
     if not bus.is-master: throw "UNIMPLEMENTED"
+    if not playback and not capture: throw "INVALID_ARGUMENT"
 
     bus.stop
 
@@ -123,7 +149,6 @@ class Es8388:
 
     set-mute true
 
-    power_ --dac true
     power_ --analog true
     mclk-config_
         --no-master
@@ -133,17 +158,30 @@ class Es8388:
 
     set-same-lrclk_
 
-    set-bits-per-sample_ bits-per-sample
+    if playback:
+      power_ --dac true
+      set-dac-bits-per-sample_ bits-per-sample
 
-    set-gain --dac gain
+      set-gain --dac gain
 
-    route-dac-to-output-mixer_
+      route-dac-to-output-mixer_
 
-    set-out-volume --output=1 volume
+      set-out-volume --output=1 volume
+    else:
+      power_ --dac false
+
+    if capture:
+      configure-capture_
+          --bits-per-sample=bits-per-sample
+          --adc-input=adc-input
+          --mic-gain=mic-gain
+          --adc-gain=adc-gain
+    else:
+      power_ --adc false
 
     enable-digital-processing_
 
-    if not muted: set-mute false
+    if playback and not muted: set-mute false
 
     if start: bus.start
 
@@ -208,6 +246,36 @@ class Es8388:
     if input != IN1_ and input != IN2_: throw "INVALID_ARGUMENT"
     value := (input << 6) | (input << 4)
     write-register_ REGISTER-ADC-CONTROL-2_ value
+
+  set-mic-gain_ gain/int:
+    if not 0 <= gain <= 24 or gain % 3 != 0: throw "INVALID_ARGUMENT"
+    value := gain / 3
+    write-register_ REGISTER-ADC-CONTROL-1_ (value << 4) | value
+
+  configure-capture_
+      --bits-per-sample/int
+      --adc-input/int
+      --mic-gain/int
+      --adc-gain/int:
+    if adc-input != ADC-INPUT-1 and adc-input != ADC-INPUT-2:
+      throw "INVALID_ARGUMENT"
+
+    power_ --adc false
+
+    // Play-and-record mode with the low-power reference buffer enabled.
+    write-register_ REGISTER-CHIP-CONTROL-1_ 0x12
+    write-register_ REGISTER-CHIP-CONTROL-2_ 0x50
+
+    set-mic-gain_ mic-gain
+    set-mic-mux_ adc-input
+    write-register_ REGISTER-ADC-CONTROL-3_ 0x02
+    set-adc-bits-per-sample_ bits-per-sample
+    write-register_ REGISTER-ADC-CONTROL-5_ 0x02
+    set-gain --adc adc-gain
+
+    // Power the ADC and line inputs. The boards supported by the reference
+    // driver supply their microphones externally, so MICBIAS remains off.
+    write-register_ REGISTER-ADC-POWER_ 0x09
 
   power_ --adc/True value/bool:
     write-register_ REGISTER-ADC-POWER_ (value ? 0x00 : 0xFF)
@@ -327,7 +395,7 @@ class Es8388:
   enable-digital-processing_:
     write-register_ REGISTER-CHIP-POWER_ 0x00
 
-  set-bits-per-sample_ bits-per-sample/int:
+  bits-per-sample-value_ bits-per-sample/int -> int:
     unshifted/int := ?
     if bits-per-sample == 24: unshifted = 0b000
     else if bits-per-sample == 20: unshifted = 0b001
@@ -335,10 +403,21 @@ class Es8388:
     else if bits-per-sample == 16: unshifted = 0b011
     else if bits-per-sample == 32: unshifted = 0b100
     else: throw "INVALID_ARGUMENT"
+    return unshifted
+
+  set-dac-bits-per-sample_ bits-per-sample/int:
+    unshifted := bits-per-sample-value_ bits-per-sample
 
     bits := unshifted << 3
     // Set word length (bits-per-sample) with Philips format.
     write-register_ REGISTER-DAC-CONTROL-1_ bits
+
+  set-adc-bits-per-sample_ bits-per-sample/int:
+    unshifted := bits-per-sample-value_ bits-per-sample
+
+    bits := unshifted << 2
+    // Set word length (bits-per-sample) with Philips format.
+    write-register_ REGISTER-ADC-CONTROL-4_ bits
 
   /**
   Writes the given $value to the $register.
