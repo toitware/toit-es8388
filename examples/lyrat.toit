@@ -81,4 +81,8 @@ main:
       --slots=i2s.Bus.SLOTS-STEREO-BOTH
       --no-start
 
-  stream channel
+  try:
+    stream channel
+  finally:
+    codec.close
+    channel.stop

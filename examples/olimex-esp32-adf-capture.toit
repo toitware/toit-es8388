@@ -106,4 +106,8 @@ main:
       --adc-gain=0
 
   print "Capturing both onboard microphones at $SAMPLE-RATE Hz."
-  run-meter_ channel
+  try:
+    run-meter_ channel
+  finally:
+    codec.close
+    channel.stop
