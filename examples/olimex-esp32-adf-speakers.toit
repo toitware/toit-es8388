@@ -96,7 +96,9 @@ main:
       level := RAMP-LEVELS - 1 - step
       play_ channel wave-tables[level] RELEASE-REPETITIONS
   finally:
-    codec.set-mute true
+    // Rev.C keeps its separate PAM8003 speaker amplifier enabled after this
+    // shuts down the codec. The headphone-detect circuit or SJ1 disables it.
+    codec.close
     channel.stop
 
   print "Speaker test complete; I2S underruns: $(channel.errors --underrun)."

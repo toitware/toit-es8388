@@ -99,6 +99,7 @@ class Es8388:
   // In SPI mode, only write operations are supported.
   // We therefore don't use read operations in this driver.
   registers_/serial.Registers
+  closed_/bool := false
 
   /**
   Constructs a new ES8388 driver.
@@ -186,6 +187,23 @@ class Es8388:
     if start: bus.start
 
   /**
+  Mutes and powers down the codec.
+
+  This method is idempotent. It does not stop or close the I2S bus or serial
+    device, because those resources are owned by the caller. The caller should
+    close the codec before stopping the I2S clocks.
+  */
+  close -> none:
+    if closed_: return
+    set-mute true
+    // Give the DAC soft-mute ramp time to settle before removing its clocks.
+    sleep --ms=20
+    power_ --dac false
+    power_ --adc false
+    write-register_ REGISTER-CHIP-POWER_ 0xFF
+    closed_ = true
+
+  /**
   Sets the DAC volume.
 
   The $gain must be a value between -960 and 0, corresponding to
@@ -205,6 +223,7 @@ class Es8388:
     set-gain_ --adc=true gain
 
   set-gain_ --adc/bool gain/int:
+    ensure-open_
     if not -960 <= gain <= 0: throw "INVALID_ARGUMENT"
     gain = -gain
     half := gain % 10 > 5
@@ -288,6 +307,7 @@ class Es8388:
     write-register_ REGISTER-CHIP-CONTROL-2_ (value ? 0b00 : 0xFF)
 
   set-mute value/bool:
+    ensure-open_
     mute-bit := value ? 0b0000_0100 : 0
     new-bits := REGISTER-DAC-CONTROL-3-DEFAULT_ |  mute-bit
     write-register_ REGISTER-DAC-CONTROL-3_ new-bits
@@ -384,6 +404,7 @@ class Es8388:
     steps of 15 (1.5dB).
   */
   set-out-volume --output/int volume/int:
+    ensure-open_
     if not -450 <= volume <= 45: throw "INVALID_ARGUMENT"
     if volume % 15 != 0: throw "INVALID_ARGUMENT"
     value := (volume + 450) / 15
@@ -427,3 +448,6 @@ class Es8388:
   */
   write-register_ register/int value/int:
     registers_.write-u8 register value
+
+  ensure-open_:
+    if closed_: throw "CLOSED"
