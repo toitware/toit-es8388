@@ -11,6 +11,16 @@ constructor to enable ADC capture, and `--no-playback` for capture-only use.
 The examples include playback and stereo microphone bring-up for the Olimex
 ESP32-ADF.
 
+Call `codec.close` before stopping the I²S bus. This mutes and powers down the
+codec while its clocks are still available; the caller remains responsible
+for stopping and closing the bus and serial device.
+
+On the Olimex ESP32-ADF Rev.C, `codec.close` does not disable the separate
+PAM8003 speaker amplifier. Its active-low shutdown input is controlled by the
+headphone-detect circuit and solder jumper SJ1, not by an ESP32 GPIO. Insert a
+headphone plug, close SJ1, or add external shutdown control if the amplifier
+must be silent while the codec is off.
+
 
 ## Features and bugs
 Please file feature requests and bugs at the [issue tracker][tracker].
