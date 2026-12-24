@@ -226,7 +226,7 @@ class Es8388:
     ensure-open_
     if not -960 <= gain <= 0: throw "INVALID_ARGUMENT"
     gain = -gain
-    half := gain % 10 > 5
+    half := gain % 10 >= 5
     db := gain / 10
     value := (db << 1) | (half ? 1 : 0)
 
@@ -247,7 +247,7 @@ class Es8388:
   */
   set-in-mux_ input/int:
     if input != IN1_ and input != IN2_ and input != MIC_: throw "INVALID_ARGUMENT"
-    value := (input << 4) | input
+    value := (input << 3) | input
     write-register_ REGISTER-DAC-CONTROL-16_ value
 
   /**
@@ -301,7 +301,7 @@ class Es8388:
 
   power_ --dac/True value/bool:
     // Turn everything on/off.
-    write-register_ REGISTER-DAC-POWER_ (value ? 0b00111100 : 0x1100_0000)
+    write-register_ REGISTER-DAC-POWER_ (value ? 0b0011_1100 : 0b1100_0000)
 
   power_ --analog/True value/bool:
     write-register_ REGISTER-CHIP-CONTROL-2_ (value ? 0b00 : 0xFF)
@@ -352,9 +352,9 @@ class Es8388:
       // The master mode BCLK is generated automatically based on the clock table.
       divider-bits = 0
 
-    bits := (master ? 0x1000_0000 : 0)
-        | (double ? 0x0100_0000 : 0)
-        | (invert ? 0x0010_0000 : 0)
+    bits := (master ? 0b1000_0000 : 0)
+        | (double ? 0b0100_0000 : 0)
+        | (invert ? 0b0010_0000 : 0)
         | divider-bits
 
     write-register_ REGISTER-MASTER-MODE-CONTROL_ bits
@@ -400,7 +400,7 @@ class Es8388:
   /**
   Sets the volume of output 1.
 
-  The $volume value must be in range -450 (-4.5dB) to 45 (4.5dB) in
+  The $volume value must be in range -450 (-45dB) to 45 (4.5dB) in
     steps of 15 (1.5dB).
   */
   set-out-volume --output/int volume/int:
